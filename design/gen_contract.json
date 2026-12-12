@@ -17,8 +17,10 @@
     "web_out": "web/theme.css",
     "kt_out": "DICK-Android/app/src/main/java/com/dick/app/ui/theme/Tokens.kt",
     "roles": [
-      "bg", "surface", "surface_2", "text", "text_muted", "border",
-      "user_bubble", "user_text", "danger", "ok", "warn", "scrim", "focus_ring"
+      "bg", "surface", "surface_2", "border", "border_strong",
+      "text", "text_sub", "text_dim", "accent", "accent_text",
+      "danger", "warn", "ok", "focus_ring", "scrim", "scrim_soft",
+      "stage", "stage_line", "on_identity"
     ],
     "sizes": {
       "radius": ["sm", "md", "lg"],
