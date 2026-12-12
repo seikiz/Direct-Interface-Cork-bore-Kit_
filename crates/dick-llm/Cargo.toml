@@ -1,0 +1,13 @@
+[package]
+name = "dick-llm"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dick-rp = { path = "../dick-rp" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+futures-util = "0.3"

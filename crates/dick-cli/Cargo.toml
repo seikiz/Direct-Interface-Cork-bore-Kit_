@@ -1,0 +1,11 @@
+[package]
+name = "dick-cli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dick-kernel = { path = "../dick-kernel" }
+dick-modules = { path = "../dick-modules" }
+dick-tree = { path = "../dick-tree" }
+dick-rp = { path = "../dick-rp" }
+serde_json.workspace = true

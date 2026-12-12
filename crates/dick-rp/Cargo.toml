@@ -1,0 +1,11 @@
+[package]
+name = "dick-rp"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dick-tree = { path = "../dick-tree" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
