@@ -1,6 +1,4 @@
-// 生成物：由 tools/gen_i18n.py 从 <seiki>‌​‌​‌​‍‌‌​​‎‌​‍‎‌‌‎‎‌​​‎‌​‎‎‌​‌​‌​‌‌‌‌‍​‌‌‎‎‌‌​‎‌​‍‌‌​‌‎‌‌‎‎​‎‌‎‌‍‌‍​‎​‎‌‍​‌​‎‍‌‌‍​‎​‎​‍‌‍‌‌lang/strings.json 生成，别手改。
-//   改文案改 json；改完跑 python tools/gen_i18n.py
-
+// 生成物：由 dick-cli gen 从 lang/strings.json 生成，别手改。
 window.DICK_I18N = {
   "zh": {
     "accent": "强调色：",

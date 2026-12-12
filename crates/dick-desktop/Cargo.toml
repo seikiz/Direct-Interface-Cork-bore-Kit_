@@ -1,0 +1,21 @@
+[package]
+name = "dick-desktop"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dick-kernel = { path = "../dick-kernel" }
+dick-tree = { path = "../dick-tree" }
+dick-rp = { path = "../dick-rp" }
+dick-llm = { path = "../dick-llm" }
+dick-modules = { path = "../dick-modules" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber = "0.3"
+axum = "0.7"
+tower-http = { version = "0.6", features = ["fs", "cors"] }
+tao = "0.30"
+wry = "0.47"
+chrono.workspace = true
