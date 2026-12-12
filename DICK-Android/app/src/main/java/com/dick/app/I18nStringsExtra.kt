@@ -1,9 +1,6 @@
-// 生成物：由 tools/gen_i18n.py 从 <seiki>‌​‌​‌​‍‌‌​​‎‌​‍‎‌‌‎‎‌​​‎‌​‎‎‌​‌​‌​‌‌‌‌‍​‌‌‎‎‌‌​‎‌​‍‌‌​‌‎‌‌‎‎​‎‌‎‌‍‌‍​‎​‎‌‍​‌​‎‍‌‌‍​‎​‎​‍‌‍‌‌lang/strings.json 生成，别手改。
-//   改文案改 json；改完跑 python tools/gen_i18n.py
-
+// 生成物：由 dick-cli gen 从 lang/strings.json 生成，别手改。
 package com.dick.app
 
-/** EN/JA 文案（从 I18nStrings 拆出；生成物，勿手改）。 */
 internal object I18nStringsExtra {
     val EN: Map<String, String> = mapOf(
         "accent" to "Accent: ",

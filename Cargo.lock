@@ -493,6 +493,7 @@ dependencies = [
  "dick-modules",
  "dick-rp",
  "dick-tree",
+ "serde",
  "serde_json",
 ]
 

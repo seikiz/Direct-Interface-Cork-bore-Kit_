@@ -131,11 +131,8 @@ fn estimate_arousal(text: &str) -> f32 {
     score += (exclamations as f32) * 0.15;
     score += (questions as f32) * 0.08;
 
-    const HIGH_AROUSAL_CUES: &[&str] = &[
-        "快", "别", "救", "痛", "怕", "哭", "怒", "讨厌", "喜欢", "心跳", "紧张", "急",
-    ];
-    for kw in HIGH_AROUSAL_CUES {
-        if text.contains(kw) {
+    for kw in &crate::contract::rp_contract().arousal_keywords {
+        if text.contains(kw.as_str()) {
             score += 0.12;
         }
     }

@@ -42,6 +42,46 @@ class MechanicsEngine {
     fun battleConfig(): J.Obj? = battleCfg
 
     private val tagRegex = Regex("\\[([^\\[\\]:：]+?)\\s*[:：]\\s*([^\\[\\]]+?)\\]")
+    private val foolproofBracketRegex = Regex("[\\[【]([^\\[\\]【】]+?)[\\]】]")
+
+    /** 将傻瓜化标签（如 `【好感+5】`、`[紧张度+10]`、`[状态:心情=开心]`）规范化为引擎标准 `[key:val]` 协议 */
+    fun normalizeFoolproofTags(text: String): String {
+        return foolproofBracketRegex.replace(text) { m ->
+            var inner = m.groupValues[1].trim()
+            for (p in listOf("状态:", "状态：", "status:", "status：")) {
+                if (inner.startsWith(p, ignoreCase = true)) {
+                    inner = inner.substring(p.length).trim()
+                    break
+                }
+            }
+            val eqIdx = inner.indexOf('=')
+            if (eqIdx > 0) {
+                val k = inner.substring(0, eqIdx).trim()
+                val v = inner.substring(eqIdx + 1).trim()
+                val mappedKey = if (k in listOf("好感", "好感度", "affection")) "aff" else k
+                return@replace "[$mappedKey:$v]"
+            }
+            val plusIdx = inner.indexOf('+')
+            if (plusIdx > 0) {
+                val k = inner.substring(0, plusIdx).trim()
+                val d = inner.substring(plusIdx + 1).trim()
+                if (d.toIntOrNull() != null) {
+                    val mappedKey = if (k in listOf("好感", "好感度", "affection")) "aff" else k
+                    return@replace "[$mappedKey:+$d]"
+                }
+            }
+            val minusIdx = inner.lastIndexOf('-')
+            if (minusIdx > 0) {
+                val k = inner.substring(0, minusIdx).trim()
+                val d = inner.substring(minusIdx + 1).trim()
+                if (d.toIntOrNull() != null) {
+                    val mappedKey = if (k in listOf("好感", "好感度", "affection")) "aff" else k
+                    return@replace "[$mappedKey:-$d]"
+                }
+            }
+            m.value
+        }
+    }
 
     /** 配置关键签名：只取影响状态的字段（好感度 + status 字段定义），事件/正则等不影响状态结构 */
     private fun configSignature(cfg: J.Obj?): String {
@@ -361,7 +401,8 @@ class MechanicsEngine {
             fresh
         }
 
-        return tagRegex.replace(text) { m ->
+        val normalizedText = normalizeFoolproofTags(text)
+        return tagRegex.replace(normalizedText) { m ->
             val key = m.groupValues[1].trim()
             val value = m.groupValues[2].trim()
             if (key.equals("aff", ignoreCase = true)) {

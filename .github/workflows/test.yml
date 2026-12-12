@@ -1,24 +1,10 @@
-# GitHub Actions —— DICK 全量测试矩阵（商业化质量的测试纪律）
-# 每次 push / PR 跑一遍全套测试，防回归；失败即红。
-#
-# 2026-10 复盘（两次，共六个真问题）：
-#   ① 连续 6 次"全红"其实只有一类原因 —— requirements-test.txt 少了
-#      cryptography / numpy / python-docx，五个脚本 ModuleNotFoundError（本机有、CI 没有）。
-#      唯一那条 Node 相关输出是**警告**（actions 跑在 Node 24 上，Node 20 已弃用），不是失败。
-#   ② 补齐依赖后又冒出四个"Linux 才炸"的：工程根的测试桩被 .gitignore 忽略、
-#      测试依赖用户运行时文件、写死 Windows 发布包路径、以及一个真 bug
-#      （save_guard 的后台清理会删掉正在写入的临时文件 → Linux 上 os.replace ENOENT）。
-#   ③ 反方向也有：Windows 独有的 GBK 坑（协议插件子进程漏配 stdin）Linux 看不见。
-# 所以现在：
-#   · 两个作业：linux（3.11/3.12 矩阵）+ windows（单版本）—— 平台差异两边都盯
-#   · 失败脚本的 [FAIL] 行与末尾几行打成 ::error 注解（job 日志 API 要 admin，注解不用）
-#   · 图标回归（Node）那步 if: always()：Python 挂了它也照跑，"Node 有没有事"一眼可辨
+# GitHub Actions — DICK (Rust) 测试
+# 桌面端是 Windows 程序，所以 windows 作业跑全工作区；
+# linux 作业只跑不依赖 WebView 的 crate（wry 在 Linux 需要 webkit2gtk 系统库）。
 name: test
 
 permissions:
   contents: read
-  statuses: write
-  issues: write
 
 on:
   push:
@@ -26,213 +12,30 @@ on:
   pull_request:
   workflow_dispatch:
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  linux:
-    name: linux (py${{ matrix.python-version }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: [ "3.11", "3.12" ]
-    steps:
-      - name: 检出
-        uses: actions/checkout@v5
-
-      - name: 配置 Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: ${{ matrix.python-version }}
-
-      - name: 安装测试依赖
-        run: |
-          set -o pipefail
-                    LOG="${RUNNER_TEMP:-/tmp}/pip.log"
-          if ! python -m pip install --upgrade pip > "$LOG" 2>&1; then
-            echo "::error::pip 自升级失败%0A$(tail -n 8 "$LOG" | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0}')"
-            exit 1
-          fi
-                    if ! python -m pip install -r requirements-test.txt > "$LOG" 2>&1; then
-            echo "::error::依赖安装失败（requirements-test.txt）%0A$(grep -iE 'error|no matching|could not find|failed' "$LOG" | tail -n 12 | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0}')"
-            exit 1
-          fi
-          echo "::notice::requirements-test.txt 装完"
-          # 自检放进脚本（tools/ci_dep_check.py）：内联 python -c 一旦自己抛异常，
-          # 就既没有 notice 也没有 error，注解区只剩"exit code 1" —— 白红一次。
-          python tools/ci_dep_check.py --github || exit 1
-
-      - name: 环境报告（贴日志里，省得以后猜"CI 上是什么环境"）
-        run: python tools/env_report.py
-
-      # 架构闸门（"代码政变"防线）：块自检 + 依赖环 + 行数棘轮 + 内核边界 + 接口签名快照，
-      # 一条命令跑完（tools/accept.py）。放在全量测试**之前** —— 接口/边界被偷偷改了，
-      # 先在这一步红，别等几百个测试跑完才看见。
-      # 它成功时最后一行是 ALL_BLOCKS_OK；失败时**第一行**就是 `FAIL <块>: <原因>`，
-      # 所以注解里直接贴首行 + 末尾几行：PR 页面不点进日志也知道为什么红。
-      - name: 架构闸门（内核边界 + 块自检 + 接口签名 + 行数棘轮）
-        run: |
-          set -o pipefail
-          LOG="$(mktemp)"
-          if ! python -X utf8 tools/accept.py 2>&1 | tee "$LOG"; then
-            FIRST="$(head -n 1 "$LOG" | sed 's/%/%25/g; s/\r//g')"
-            TAIL="$(tail -n 15 "$LOG" | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0}')"
-            echo "::error::架构闸门未通过：$FIRST%0A--- 失败明细 ---%0A$TAIL"
-            rm -f "$LOG"
-            exit 1
-          fi
-          rm -f "$LOG"
-
-      - name: 运行全量测试
-        env:
-          PYTHONIOENCODING: utf-8
-          PYTHONPATH: ${{ github.workspace }}
-        run: |
-          set -o pipefail
-          FAIL=0
-          FAILED=""
-          for t in tests/test_*.py; do
-            echo "== $t =="
-            LOG="$(mktemp)"
-            if ! python "$t" 2>&1 | tee "$LOG"; then
-              FAIL=1
-              FAILED="$FAILED $t"
-              # 注解里放"失败断言行 + 末尾几行"：失败断言行说明**哪一条**红了，
-              # 末尾几行给上下文（异常栈/统计）。都做转义（% → %25，换行 → %0A）。
-              FAILS="$(grep -m 6 '\[FAIL\]' "$LOG" | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0}')"
-              TAIL="$(tail -n 6 "$LOG" | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0}')"
-              echo "::error::[$(basename "$t")] 失败：%0A$FAILS%0A--- 末尾 ---%0A$TAIL"
-            fi
-            rm -f "$LOG"
-          done
-          if [ -n "$FAILED" ]; then
-            echo "::error::失败的脚本：$FAILED"
-            echo "$FAILED" > "${RUNNER_TEMP:-/tmp}/dick_failed.txt" 2>/dev/null || true
-          fi
-          exit $FAIL
-
-      - name: 失败上报（Issue，公开可读）
-        if: always()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          F="${RUNNER_TEMP:-/tmp}/dick_failed.txt"
-          python tools/ci_report.py --file "$F" --sha "${{ github.sha }}" || true
-
-      - name: 汇总
-        if: always()
-        run: echo "测试结束（检查上方是否有 FAIL）"
-
-      # 图标系统是纯前端逻辑，Python 套件扫不到它 —— 之前它红了很久没人发现。
-      # 只依赖 Node（runner 自带），不用装任何包。
-      # if: always()：Python 那步挂了也要跑 —— 否则"Node 到底有没有事"永远看不出来
-      # （2026-10 那几次红灯里，这一步一直是 skipped，却被人当成 Node 的问题）。
-      - name: 图标系统回归（Node）
-        if: always()
-        run: |
-          node --version
-          node tests/test_icons.js
-
-  # 反方向的护栏：Windows 独有的坑（GBK/stdin 编码、路径大小写、DPAPI 行为）
-  # 在 Linux 上永远看不见 —— 2026-10 就漏过一个：协议插件子进程没配 stdin 编码，
-  # 中文消息被按 GBK 解成乱码，只有 Windows 会炸。
-  # 用 shell: bash（runner 自带 Git Bash），与 linux 作业跑**同一段脚本**，避免两套逻辑漂移。
   windows:
-    name: windows (py3.12)
+    name: windows (full workspace)
     runs-on: windows-latest
     steps:
-      - name: 检出
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo test
+        run: cargo test --workspace
+      - name: gates
+        run: cargo run -p dick-cli -- accept
 
-      - name: 配置 Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-
-      - name: 安装测试依赖
-        shell: bash
-        run: |
-          set -o pipefail
-                    LOG="${RUNNER_TEMP:-/tmp}/pip.log"
-          # 每个里程碑都发一条 ::notice::，失败时把 pip 的错误行发成 ::error::
-          # 为什么要这样：job 日志要仓库 admin 权限（API 403），注解不用登录就能读。
-          # 2026-10 windows 作业在这步红过两次，而看日志没权限 —— 只能靠注解自己说清
-          # "走到哪一步、缺哪个包、pip 报了什么"。
-          if ! python -m pip install --upgrade pip > "$LOG" 2>&1; then
-            echo "::error::pip 自升级失败%0A$(tail -n 8 "$LOG" | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0}')"
-            exit 1
-          fi
-                    if ! python -m pip install -r requirements-test.txt > "$LOG" 2>&1; then
-            echo "::error::依赖安装失败（requirements-test.txt）%0A$(grep -iE 'error|no matching|could not find|failed' "$LOG" | tail -n 12 | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0}')"
-            exit 1
-          fi
-                    # 自检放进脚本（tools/ci_dep_check.py）：内联 python -c 自己抛异常时
-          # 既没有 notice 也没有 error，注解区只剩"exit code 1" —— 2026-10 就这么白红过。
-          python tools/ci_dep_check.py --github
-
-      - name: 环境报告
-        shell: bash
-        run: python tools/env_report.py
-
-      # Windows 侧同样先过架构闸门：GBK/路径大小写这些坑在 Linux 看不见，
-      # 而接口签名/行数棘轮跟平台无关，两边各跑一遍才不会出现"只在一半的矩阵里红"。
-      - name: 架构闸门（内核边界 + 块自检 + 接口签名 + 行数棘轮）
-        shell: bash
-        run: |
-          set -o pipefail
-          LOG="$(mktemp)"
-          if ! python -X utf8 tools/accept.py 2>&1 | tee "$LOG"; then
-            FIRST="$(head -n 1 "$LOG" | sed 's/%/%25/g; s/\r//g')"
-            TAIL="$(tail -n 15 "$LOG" | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0}')"
-            echo "::error::架构闸门未通过：$FIRST%0A--- 失败明细 ---%0A$TAIL"
-            rm -f "$LOG"
-            exit 1
-          fi
-          rm -f "$LOG"
-
-      - name: 运行全量测试
-        shell: bash
-        env:
-          PYTHONIOENCODING: utf-8
-          PYTHONPATH: ${{ github.workspace }}
-        run: |
-          set -o pipefail
-          FAIL=0
-          FAILED=""
-          for t in tests/test_*.py; do
-            echo "== $t =="
-            LOG="$(mktemp)"
-            if ! python "$t" 2>&1 | tee "$LOG"; then
-              FAIL=1
-              FAILED="$FAILED $t"
-              FAILS="$(grep -m 6 '\[FAIL\]' "$LOG" | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0}')"
-              TAIL="$(tail -n 6 "$LOG" | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0}')"
-              echo "::error::[$(basename "$t")] 失败：%0A$FAILS%0A--- 末尾 ---%0A$TAIL"
-            fi
-            rm -f "$LOG"
-          done
-          if [ -n "$FAILED" ]; then
-            echo "::error::失败的脚本：$FAILED"
-            echo "$FAILED" > "${RUNNER_TEMP:-/tmp}/dick_failed.txt" 2>/dev/null || true
-          fi
-          exit $FAIL
-
-      - name: 失败上报（Issue，公开可读）
-        if: always()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          F="${RUNNER_TEMP:-/tmp}/dick_failed.txt"
-          python tools/ci_report.py --file "$F" --sha "${{ github.sha }}" || true
-
-      - name: 汇总
-        if: always()
-        run: echo "测试结束（检查上方是否有 FAIL）"
-
-      # Windows 也跑一遍图标回归：它读 web/index.html 与 Android drawable，
-      # 顺便验证"在 Windows 的换行/编码下，那套解析不炸"。
-      - name: 图标系统回归（Node）
-        if: always()
-        run: |
-          node --version
-          node tests/test_icons.js
+  linux:
+    name: linux (core crates)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo test (non-GUI crates)
+        run: cargo test -p dick-kernel -p dick-tree -p dick-rp -p dick-llm -p dick-modules -p dick-cli
+      - name: gates
+        run: cargo run -p dick-cli -- accept

@@ -5,7 +5,27 @@ use dick_kernel::ServiceRegistry;
 use dick_rp::couple::{select_settings, CoupledPack, PackRules, SettingEntry, SettingTier};
 use dick_rp::mech::eval_battle_formula;
 use dick_rp::style_guard::{style_guard, StyleGuardConfig};
+use dick_tree::{EdgeKind, MemoryDag, MessageNode};
+use serde::Deserialize;
 use serde_json::json;
+
+use crate::gen;
+
+#[derive(Debug, Deserialize)]
+struct GatesContract {
+    max_rs_lines: usize,
+    kernel_toml: String,
+    crates_dir: String,
+    required_truth_files: Vec<String>,
+    ui_screens_dir: String,
+    forbidden_ui_leaks: Vec<String>,
+}
+
+fn load_gates_contract() -> Result<GatesContract, String> {
+    let raw = std::fs::read_to_string("design/gates_contract.json")
+        .map_err(|e| format!("read design/gates_contract.json: {e}"))?;
+    serde_json::from_str(&raw).map_err(|e| format!("parse gates_contract.json: {e}"))
+}
 
 pub struct GateOutcome {
     pub name: &'static str,
@@ -14,18 +34,28 @@ pub struct GateOutcome {
 }
 
 pub fn run_all_gates() -> Vec<GateOutcome> {
+    let contract = match load_gates_contract() {
+        Ok(c) => c,
+        Err(e) => {
+            return vec![GateOutcome {
+                name: "contract",
+                ok: false,
+                detail: e,
+            }];
+        }
+    };
     vec![
-        gate_architecture(),
-        gate_truth(),
-        gate_ui_copy(),
+        gate_architecture(&contract),
+        gate_truth(&contract),
+        gate_ui_copy(&contract),
         gate_modules(),
         gate_rp(),
+        gate_memory_dag(),
     ]
 }
 
-/// 1. Architecture & file-size gate (Cargo enforces acyclic deps; we verify kernel purity & <=800 lines).
-fn gate_architecture() -> GateOutcome {
-    let kernel_toml = std::fs::read_to_string("crates/dick-kernel/Cargo.toml").unwrap_or_default();
+fn gate_architecture(c: &GatesContract) -> GateOutcome {
+    let kernel_toml = std::fs::read_to_string(&c.kernel_toml).unwrap_or_default();
     let deps_section = kernel_toml.split("[dependencies]").nth(1).unwrap_or("");
     if deps_section.contains("dick-") {
         return GateOutcome {
@@ -36,9 +66,9 @@ fn gate_architecture() -> GateOutcome {
     }
     let mut oversized = Vec::new();
     let mut count = 0usize;
-    walk_rs(Path::new("crates"), &mut |p, lines| {
+    walk_rs(Path::new(&c.crates_dir), &mut |p, lines| {
         count += 1;
-        if lines > 800 {
+        if lines > c.max_rs_lines {
             oversized.push(format!("{} ({lines})", p.display()));
         }
     });
@@ -46,28 +76,21 @@ fn gate_architecture() -> GateOutcome {
         return GateOutcome {
             name: "architecture",
             ok: false,
-            detail: format!("oversized files (>800 lines): {}", oversized.join(", ")),
+            detail: format!("oversized files (>{} lines): {}", c.max_rs_lines, oversized.join(", ")),
         };
     }
     GateOutcome {
         name: "architecture",
         ok: true,
-        detail: format!("kernel pure, {count} .rs files <= 800 lines"),
+        detail: format!("kernel pure, {count} .rs files <= {} lines", c.max_rs_lines),
     }
 }
 
-/// 2. Single-source-of-truth gate (version.json, lang/strings.json, icons/icons.json, web/ artifacts).
-fn gate_truth() -> GateOutcome {
-    let required = [
-        "version.json",
-        "lang/strings.json",
-        "icons/icons.json",
-        "web/i18n.js",
-        "web/icons.js",
-    ];
-    let missing: Vec<&str> = required
+fn gate_truth(c: &GatesContract) -> GateOutcome {
+    let missing: Vec<&str> = c
+        .required_truth_files
         .iter()
-        .copied()
+        .map(String::as_str)
         .filter(|p| !Path::new(p).is_file())
         .collect();
     if !missing.is_empty() {
@@ -77,33 +100,29 @@ fn gate_truth() -> GateOutcome {
             detail: format!("missing truth files: {}", missing.join(", ")),
         };
     }
-    let ver = std::fs::read_to_string("version.json").unwrap_or_default();
-    if serde_json::from_str::<serde_json::Value>(&ver).is_err() {
+    if let Err(e) = gen::run_all(true) {
         return GateOutcome {
             name: "truth",
             ok: false,
-            detail: "version.json is invalid JSON".into(),
+            detail: e,
         };
     }
     GateOutcome {
         name: "truth",
         ok: true,
-        detail: "version/i18n/icons truth files present and valid".into(),
+        detail: "truth files valid & all generated web/kt artifacts in sync".into(),
     }
 }
 
-/// 3. UI copy & coupling gate (no raw dev/HTTP leak strings in web screens).
-fn gate_ui_copy() -> GateOutcome {
-    let forbidden = ["HTTP 502", "127.0.0.1:", "gzip 压缩"];
+fn gate_ui_copy(c: &GatesContract) -> GateOutcome {
     let mut hits = Vec::new();
-    let web_dir = Path::new("web/screens");
-    if let Ok(rd) = std::fs::read_dir(web_dir) {
+    if let Ok(rd) = std::fs::read_dir(&c.ui_screens_dir) {
         for entry in rd.flatten() {
             let p = entry.path();
             if p.extension().and_then(|s| s.to_str()) == Some("html") {
                 if let Ok(txt) = std::fs::read_to_string(&p) {
-                    for pat in forbidden {
-                        if txt.contains(pat) {
+                    for pat in &c.forbidden_ui_leaks {
+                        if txt.contains(pat.as_str()) {
                             hits.push(format!("{}:'{pat}'", p.display()));
                         }
                     }
@@ -125,7 +144,6 @@ fn gate_ui_copy() -> GateOutcome {
     }
 }
 
-/// 4. Kernel module registration & service contract gate.
 fn gate_modules() -> GateOutcome {
     let reg = ServiceRegistry::new();
     if let Err(e) = dick_modules::register_all(&reg) {
@@ -151,7 +169,6 @@ fn gate_modules() -> GateOutcome {
     }
 }
 
-/// 5. RP engine invariants gate (non-controlling style_guard, coupled budget, battle formula).
 fn gate_rp() -> GateOutcome {
     let raw = "她缓缓地凝视着他，「别说话」。";
     if style_guard(raw, &StyleGuardConfig::default()) != raw {
@@ -169,20 +186,8 @@ fn gate_rp() -> GateOutcome {
         mechanics: json!({}),
         rules: PackRules { budget_chars: 20 },
         settings: vec![
-            SettingEntry {
-                id: "c".into(),
-                text: "核心".into(),
-                tier: SettingTier::Core,
-                weight: 1.0,
-                tags: vec![],
-            },
-            SettingEntry {
-                id: "s".into(),
-                text: "次要".into(),
-                tier: SettingTier::Secondary,
-                weight: 1.0,
-                tags: vec![],
-            },
+            SettingEntry { id: "c".into(), text: "核心".into(), tier: SettingTier::Core, weight: 1.0, tags: vec![] },
+            SettingEntry { id: "s".into(), text: "次要".into(), tier: SettingTier::Secondary, weight: 1.0, tags: vec![] },
         ],
     };
     let sel_ok = select_settings(&pack, 0, "", &Default::default(), None).is_ok();
@@ -195,7 +200,25 @@ fn gate_rp() -> GateOutcome {
     GateOutcome {
         name: "rp",
         ok: sel_ok && dmg_ok,
-        detail: "non-controlling style_guard + coupled + battle formula ok".into(),
+        detail: "contract-driven RP invariants ok".into(),
+    }
+}
+
+fn gate_memory_dag() -> GateOutcome {
+    let mut dag = MemoryDag::new();
+    let n1 = MessageNode::new("assistant", "旧设定", None, None);
+    let n2 = MessageNode::new("assistant", "新设定", None, None);
+    let id1 = n1.id.clone();
+    let id2 = n2.id.clone();
+    dag.upsert_node(n1);
+    dag.upsert_node(n2);
+    let edge_ok = dag.add_edge(&id2, &id1, EdgeKind::Supersedes).is_ok();
+    let cycle_blocked = dag.add_edge(&id1, &id2, EdgeKind::Causal).is_err();
+    let integrity_ok = dag.verify_integrity().is_ok();
+    GateOutcome {
+        name: "memory_dag",
+        ok: edge_ok && cycle_blocked && integrity_ok && dag.index.is_superseded(&id1),
+        detail: "cycle-free DAG + supersession index verified".into(),
     }
 }
 

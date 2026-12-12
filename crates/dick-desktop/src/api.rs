@@ -7,7 +7,7 @@ use axum::http::StatusCode;
 use axum::routing::post;
 use axum::{Json, Router};
 use dick_llm::{LlmClient, LlmConfig};
-use dick_rp::mech::eval_battle_formula;
+use dick_rp::mech::{eval_battle_formula, formula_presets, normalize_foolproof_formula};
 use dick_tree::TreeManager;
 use serde_json::{json, Value};
 
@@ -63,7 +63,7 @@ async fn handle_method(state: Arc<AppState>, method: &str, args: &[Value]) -> Va
                 "theme_idx": cfg.theme_idx,
                 "accent_idx": cfg.accent_idx,
                 "is_processing": state.is_processing.load(Ordering::SeqCst),
-                "mechanism": *state.mech.lock().unwrap(),
+                "mechanism": state.mech.lock().unwrap().to_ui_snapshot(),
             })
         }
         "poll" => {
@@ -85,6 +85,7 @@ async fn handle_method(state: Arc<AppState>, method: &str, args: &[Value]) -> Va
                 "seq": last_seq,
                 "events": items,
                 "is_processing": state.is_processing.load(Ordering::SeqCst),
+                "mechanism": state.mech.lock().unwrap().to_ui_snapshot(),
             })
         }
         "send" => {
@@ -245,6 +246,19 @@ async fn handle_method(state: Arc<AppState>, method: &str, args: &[Value]) -> Va
                 Err(e) => json!({ "ok": false, "error": e.to_string() }),
             }
         }
+        "validate_formula" => {
+            let expr = arg_str(args, 0);
+            let mut sample = HashMap::new();
+            for k in ["player_atk", "player_def", "atk", "def", "spd", "mp", "hp", "affection", "stamina", "san", "charm", "crit", "level", "turn"] {
+                sample.insert(k.to_string(), 50.0);
+            }
+            let normalized = normalize_foolproof_formula(&expr);
+            match eval_battle_formula(&expr, &sample) {
+                Ok(val) => json!({ "ok": true, "normalized": normalized, "preview": val }),
+                Err(e) => json!({ "ok": false, "normalized": normalized, "error": e.to_string() }),
+            }
+        }
+        "formula_presets" => json!({ "ok": true, "presets": formula_presets() }),
         "roll_dice" => {
             let expr = arg_str(args, 0);
             state
@@ -274,6 +288,19 @@ async fn handle_method(state: Arc<AppState>, method: &str, args: &[Value]) -> Va
                     json!({ "src_dir": state.paths.base_dir, "out_zip": target }),
                 )
                 .unwrap_or_else(|e| json!({ "ok": false, "error": e.to_string() }))
+        }
+        "set_status" => {
+            let key = arg_str(args, 0);
+            let val = arg_str(args, 1);
+            let mut mech = state.mech.lock().unwrap();
+            mech.set_status_auto(&key, &val);
+            json!({ "ok": true, "mechanism": mech.to_ui_snapshot() })
+        }
+        "set_affection" => {
+            let val = args.first().and_then(|v| v.as_f64()).unwrap_or(50.0);
+            let mut mech = state.mech.lock().unwrap();
+            mech.affection = val.clamp(0.0, 100.0);
+            json!({ "ok": true, "mechanism": mech.to_ui_snapshot() })
         }
         "list_plugins" => json!({ "ok": true, "plugins": dick_modules::plugins::builtin_plugins() }),
         _ => json!({ "ok": true, "unimplemented": method }),
@@ -316,7 +343,8 @@ async fn run_generation(state: Arc<AppState>, user_text: String) {
 
     match res {
         Ok(raw) => {
-            let clean = state.finalize_assistant_text(&raw);
+            let styled = state.finalize_assistant_text(&raw);
+            let clean = state.mech.lock().unwrap().apply_foolproof_tags(&styled);
             let mut meta = HashMap::new();
             if let Some(spk) = &speaker {
                 meta.insert("speaker".to_string(), Value::String(spk.clone()));

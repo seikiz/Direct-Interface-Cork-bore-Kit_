@@ -18,7 +18,7 @@ fn main() {
     let a1 = tree.add_node("assistant", "她低头咬了咬嘴唇，把伞靠在门边，「外头风大，没几个人会来。」", Some(u1), None);
     let u2 = tree.add_node("user", "我刚路过巷口，听到后面有人追！快把灯关了！好怕！", Some(a1.clone()), None);
     let a2 = tree.add_node("assistant", "她又低头咬了咬嘴唇，拉下闸刀，「别出声，站到柜台后面去。」", Some(u2), None);
-    let u3 = tree.add_node("user", "等等，林晚你手在抖吗？怎么回事！", Some(a2), None);
+    tree.add_node("user", "等等，林晚你手在抖吗？怎么回事！", Some(a2), None);
     let chain = tree.get_chain(None);
     println!("当前分支链条长度: {} 条消息", chain.len());
 
@@ -80,7 +80,7 @@ fn main() {
 
     println!("\n=== 5. 机制卡 & 安全战斗公式 ===");
     let mut mech = MechanismState { affection: 62.0, ..Default::default() };
-    mech.status.insert("紧张度".into(), 75.0);
+    mech.set_status_auto("紧张度", "75");
     let mut vars = HashMap::new();
     vars.insert("player_atk".into(), 28.0);
     vars.insert("def".into(), 10.0);

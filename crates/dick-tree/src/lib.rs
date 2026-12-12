@@ -1,4 +1,8 @@
-//! Tree-structured conversation history compatible with DICK `saves/*.json`.
+//! Tree-structured conversation history compatible with DICK `saves/*.json`,
+//! plus cycle-free `MemoryDag` and `MemoryIndex` for logic-safe memory retrieval.
+
+pub mod dag;
+pub use dag::{DagEdge, DagError, EdgeKind, MemoryDag, MemoryIndex};
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;

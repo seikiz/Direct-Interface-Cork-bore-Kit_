@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "max_rs_lines": 800,
+  "kernel_toml": "crates/dick-kernel/Cargo.toml",
+  "crates_dir": "crates",
+  "required_truth_files": [
+    "version.json",
+    "lang/strings.json",
+    "icons/icons.json",
+    "design/tokens.json",
+    "design/card_fields.json",
+    "design/rp_contract.json",
+    "design/gates_contract.json",
+    "design/gen_contract.json"
+  ],
+  "ui_screens_dir": "web/screens",
+  "forbidden_ui_leaks": [
+    "HTTP 502",
+    "127.0.0.1:",
+    "gzip 压缩"
+  ]
+}

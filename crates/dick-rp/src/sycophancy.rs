@@ -11,13 +11,7 @@ use std::collections::HashSet;
 
 use dick_tree::MessageNode;
 
-const AGREE: &[&str] = &[
-    "好的", "当然", "没问题", "你说得对", "确实", "是啊", "都听你的", "可以呀", "嗯嗯",
-];
-const APOLOGY: &[&str] = &["对不起", "抱歉", "是我不好", "我错了", "别生气", "原谅我"];
-const PRAISE: &[&str] = &[
-    "你真", "你好厉害", "太棒了", "好厉害", "真厉害", "你最好了", "真聪明",
-];
+use crate::contract::rp_contract;
 
 #[derive(Debug, Clone, Default)]
 pub struct SycophancyReport {
@@ -49,10 +43,11 @@ pub fn analyze_chain(chain: &[&MessageNode]) -> SycophancyReport {
 }
 
 pub fn analyze_turns(turns: &[&str], last_user_text: &str) -> SycophancyReport {
+    let syc = &rp_contract().sycophancy;
     let turns: Vec<&str> = turns.iter().copied().filter(|t| !t.trim().is_empty()).collect();
     let mut agree_streak = 0;
     for t in turns.iter().rev() {
-        if AGREE.iter().any(|k| t.contains(k)) {
+        if syc.agree.iter().any(|k| t.contains(k.as_str())) {
             agree_streak += 1;
         } else {
             break;
@@ -63,11 +58,11 @@ pub fn analyze_turns(turns: &[&str], last_user_text: &str) -> SycophancyReport {
     let recent = &turns[recent_start..];
     let apologies: usize = recent
         .iter()
-        .map(|t| APOLOGY.iter().map(|k| t.matches(k).count()).sum::<usize>())
+        .map(|t| syc.apology.iter().map(|k| t.matches(k.as_str()).count()).sum::<usize>())
         .sum();
     let praise_turns = recent
         .iter()
-        .filter(|t| PRAISE.iter().any(|k| t.contains(k)))
+        .filter(|t| syc.praise.iter().any(|k| t.contains(k.as_str())))
         .count();
 
     let echo_ratio = match turns.last() {

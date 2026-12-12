@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "langs": ["zh", "en", "ja"],
+  "i18n": {
+    "src": "lang/strings.json",
+    "web_out": "web/i18n.js",
+    "kt_main": "DICK-Android/app/src/main/java/com/dick/app/I18nStrings.kt",
+    "kt_extra": "DICK-Android/app/src/main/java/com/dick/app/I18nStringsExtra.kt"
+  },
+  "icons": {
+    "src": "icons/icons.json",
+    "web_out": "web/icons.js",
+    "kt_out": "DICK-Android/app/src/main/java/com/dick/app/IconNames.kt"
+  },
+  "tokens": {
+    "src": "design/tokens.json",
+    "web_out": "web/theme.css",
+    "kt_out": "DICK-Android/app/src/main/java/com/dick/app/ui/theme/Tokens.kt",
+    "roles": [
+      "bg", "surface", "surface_2", "text", "text_muted", "border",
+      "user_bubble", "user_text", "danger", "ok", "warn", "scrim", "focus_ring"
+    ],
+    "sizes": {
+      "radius": ["sm", "md", "lg"],
+      "space": ["1", "2", "3", "4", "6"],
+      "font_size": ["xs", "sm", "md", "lg"],
+      "line_height": ["tight", "base", "loose"],
+      "icon_size": ["sm", "md", "lg"]
+    }
+  },
+  "card_fields": {
+    "src": "design/card_fields.json",
+    "strings_src": "lang/strings.json",
+    "web_out": "web/card_fields.js",
+    "kt_out": "DICK-Android/app/src/main/java/com/dick/app/CardFields.kt"
+  }
+}

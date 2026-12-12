@@ -8,11 +8,11 @@ use dick_kernel::{AppConfig, AppPaths, EventBus, ServiceRegistry};
 use dick_rp::couple::{select_settings, CoupledPack};
 use dick_rp::groupchat::{pick_next_speaker, RoleCandidate};
 use dick_rp::mech::MechanismState;
-use dick_rp::memory::{isolate_for_role, time_context_for};
+use dick_rp::memory::{isolate_for_role, retrieve_salient_dag, time_context_for};
 use dick_rp::prompt::{assemble_prompt, ChatMessage, PromptContext};
 use dick_rp::style_guard::{style_guard, NeuroState, StyleGuardConfig};
 use dick_rp::sycophancy::guard_text;
-use dick_tree::TreeManager;
+use dick_tree::{MemoryDag, TreeManager};
 use serde_json::{json, Value};
 
 #[derive(Debug, Clone)]
@@ -38,7 +38,6 @@ pub struct AppState {
     pub config: Mutex<AppConfig>,
     pub tree: Mutex<TreeManager>,
     pub mech: Mutex<MechanismState>,
-    #[allow(dead_code)]
     pub registry: ServiceRegistry,
     #[allow(dead_code)]
     pub bus: EventBus,
@@ -152,6 +151,7 @@ impl AppState {
         };
 
         let tree = self.tree.lock().unwrap();
+        let dag = MemoryDag::from_tree(&tree);
         let chain = tree.get_chain(None);
         let isolated = if let Some(spk) = &speaker {
             isolate_for_role(&chain, spk)
@@ -159,10 +159,27 @@ impl AppState {
             chain
         };
 
+        let tail_ids: HashSet<&str> = isolated
+            .iter()
+            .rev()
+            .take(8)
+            .map(|n| n.id.as_str())
+            .collect();
+        let recalled = retrieve_salient_dag(&dag, user_text, speaker.as_deref(), &tail_ids, 3);
+        let recall_block = if recalled.is_empty() {
+            String::new()
+        } else {
+            let lines: Vec<String> = recalled
+                .iter()
+                .map(|n| format!("- {}", n.content.chars().take(120).collect::<String>()))
+                .collect();
+            format!("【关联记忆召回】\n{}", lines.join("\n"))
+        };
+
         let prev_epoch = isolated.last().and_then(|n| n.epoch_secs());
         let time_notice = time_context_for(prev_epoch, Local::now().timestamp(), cfg.time_scale);
         let world_desc = self.world_desc.lock().unwrap().clone();
-        let world_context = [world_desc, time_notice]
+        let world_context = [world_desc, time_notice, recall_block]
             .into_iter()
             .filter(|s| !s.trim().is_empty())
             .collect::<Vec<_>>()

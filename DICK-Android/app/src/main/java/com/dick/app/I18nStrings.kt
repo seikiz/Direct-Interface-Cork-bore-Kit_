@@ -1,10 +1,6 @@
-// 生成物：由 tools/gen_i18n.py 从 <seiki>‌​‌​‌​‍‌‌​​‎‌​‍‎‌‌‎‎‌​​‎‌​‎‎‌​‌​‌​‌‌‌‌‍​‌‌‎‎‌‌​‎‌​‍‌‌​‌‎‌‌‎‎​‎‌‎‌‍‌‍​‎​‎‌‍​‌​‎‍‌‌‍​‎​‎​‍‌‍‌‌lang/strings.json 生成，别手改。
-//   改文案改 json；改完跑 python tools/gen_i18n.py
-
+// 生成物：由 dick-cli gen 从 lang/strings.json 生成，别手改。
 package com.dick.app
 
-/** 三语界面文案（来自 lang/strings.json；EN/JA 与 ZH 键集合完全一致）。
- *  EN/JA 的数据在 I18nStringsExtra.kt（拆文件只为单文件长度闸门）。 */
 internal object I18nStrings {
     val ZH: Map<String, String> = mapOf(
         "accent" to "强调色：",

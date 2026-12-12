@@ -7,6 +7,7 @@
 //! - Physical Isolation & Salience Memory Retrieval
 //! - Fair Group Chat Speaker Scheduler & Lookahead Speculator
 
+pub mod contract;
 pub mod couple;
 pub mod groupchat;
 pub mod mech;
